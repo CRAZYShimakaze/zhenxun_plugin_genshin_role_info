@@ -323,22 +323,18 @@ async def draw_role_card(
         total_rank = get_mark_class(total_all / 5)
         total_int = round(total_all)
         bg_draw.text((119, 1057), "圣遗物总评分", fill="#afafaf", font=get_font(36))
-        if total_rank in ("ACE", "MAX"):
-            rank_font = get_font(76, "number.ttf")
-            rank_color = "#e85656" if total_rank == "MAX" else "#c05250"
-            rank_stroke = 1 if total_rank == "MAX" else 0
-            rank_bounds = bg_draw.textbbox((0, 0), total_rank, font=rank_font, stroke_width=rank_stroke)
-            rank_width = rank_bounds[2] - rank_bounds[0]
-            score_x = max(250, 95 + rank_width + 10)
-            bg_draw.text(
-                (95 - rank_bounds[0], 966 - rank_bounds[1]),
-                total_rank,
-                fill=rank_color,
-                font=rank_font,
-                stroke_width=rank_stroke,
-                stroke_fill=rank_color,
-            )
-            bg_draw.text((score_x, 985), str(total_int), fill="white", font=get_font(48, "number.ttf"))
+        if total_rank == "MAX":
+            for letter, x in (("M", 95), ("A", 160), ("X", 220)):
+                icon_name = f"ACE-{letter}.png" if letter == "A" else f"MAX-{letter}.png"
+                size = (60, 73) if letter == "M" else (55, 73)
+                rank_icon = load_image(f"{other_path}/{icon_name}", mode="RGBA", size=size)
+                bg.alpha_composite(rank_icon, (x, 964))
+            bg_draw.text((280, 985), str(total_int), fill="white", font=get_font(44, "number.ttf"))
+        elif total_rank == "ACE":
+            for letter, x in (("A", 95), ("C", 145), ("E", 195)):
+                rank_icon = load_image(f"{other_path}/ACE-{letter}.png", mode="RGBA", size=(55, 73))
+                bg.alpha_composite(rank_icon, (x, 964))
+            bg_draw.text((250, 974), str(total_int), fill="white", font=get_font(60, "number.ttf"))
         elif len(total_rank) == 3:
             rank_icon = load_image(f"{other_path}/评分{total_rank[0]}.png", mode="RGBA")
             bg.alpha_composite(rank_icon, (95, 964))

@@ -1,4 +1,4 @@
-"""Group distributions for the role panels."""
+"""Distributions across all locally cached role panels."""
 
 from __future__ import annotations
 
@@ -6,14 +6,13 @@ import asyncio
 import json
 import logging
 import math
-from collections.abc import Callable, Iterable, Mapping
+import os
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import ClassVar
 
-from nonebot import get_bot
-from nonebot.adapters.onebot.v11 import GroupMessageEvent
 from PIL import Image, ImageDraw
 
 DamageCalculator = Callable[..., Mapping[str, tuple[str, ...]] | None]
@@ -69,7 +68,7 @@ class PanelRanks:
 
         ink = Image.new("RGBA", panel.size)
         draw = ImageDraw.Draw(ink)
-        draw.text((24, 13), "群内排名", font=get_font(30), fill="#ead59f")
+        draw.text((24, 13), "缓存排名", font=get_font(30), fill="#ead59f")
         line = (255, 255, 255, 75)
         for y in (60, 116, 357):
             draw.line((0, y, width, y), fill=line, width=2)
@@ -139,9 +138,6 @@ def _draw_chart(panel, draw, get_font, x, width, title, detail, value, peers, *,
             curve_points, fill="#bed7df" if damage else "#e0c88e",
             width=3 * scale, joint="curve",
         )
-        draw.text((left, 327), f"第{count}名", font=axis_font, fill=muted)
-    draw.text((right if count > 1 else (left + right) / 2, 327), "第1名",
-              font=axis_font, fill=muted, anchor="rt" if count > 1 else "mt")
     px, py = points[-rank]
     marker_x, marker_y = curve_points[-rank]
     curve_draw.line((marker_x, marker_y, marker_x, baseline), fill=gold, width=2 * scale)
@@ -153,6 +149,14 @@ def _draw_chart(panel, draw, get_font, x, width, title, detail, value, peers, *,
     panel.alpha_composite(
         curve.resize(curve_size, Image.Resampling.LANCZOS), (origin_x, origin_y),
     )
+    endpoints = ((left, values[0], "lt"), (right, values[-1], "rt")) if count > 1 else (
+        ((left + right) / 2, values[0], "mt"),
+    )
+    for label_x, endpoint, anchor in endpoints:
+        endpoint_label = f"{endpoint:,.2f}"
+        if damage:
+            endpoint_label = endpoint_label.rstrip("0").rstrip(".")
+        draw.text((label_x, 327), endpoint_label, font=axis_font, fill=muted, anchor=anchor)
     label = f"{value:,.2f}".rstrip("0").rstrip(".") if damage else f"{value:,.2f}"
     label_font = get_font(26, "number.ttf")
     label_width = draw.textlength(label, font=label_font)
@@ -165,11 +169,11 @@ def _draw_chart(panel, draw, get_font, x, width, title, detail, value, peers, *,
 
 @lru_cache(maxsize=4096)
 def _peer_values(
-    path: Path, cache_version: tuple[int, int, int, int], role_name: str,
+    path: str, cache_version: tuple[int, int, int, int], role_name: str,
     damage_calculator: DamageCalculator | None, enemy_level: int | float | str | None,
 ) -> tuple[float | None, float | None]:
     """Reuse calculation results until the underlying panel cache changes."""
-    roles = _read_object(path).get("角色")
+    roles = _read_object(Path(path)).get("角色")
     peer = roles.get(role_name) if isinstance(roles, dict) else None
     if not isinstance(peer, dict) or not isinstance(peer.get("属性"), dict):
         return None, None
@@ -185,53 +189,47 @@ def _peer_values(
 
 
 def _collect_panel_ranks(
-    members: Iterable[Mapping], directory: Path, uid: str, role_name: str, role: dict,
+    directory: Path, uid: str, role_name: str, role: dict,
     damage_calculator: DamageCalculator | None,
-) -> PanelRanks | None:
-    uid_map = _read_object(directory / "qq2uid.json")
-    member_uids = {
-        str(uid_map.get(str(member.get("user_id")), ""))
-        for member in members
-        if isinstance(member, Mapping)
-    }
-    if uid not in member_uids:
-        return None
+) -> PanelRanks:
     own_damage = _default_damage(damage_calculator, role) if damage_calculator else None
     enemy_level = role.get("敌人等级")
     if not isinstance(enemy_level, (int, float, str)):
         enemy_level = None
     scores, damages = [], []
-    for peer_uid in member_uids - {uid}:
-        if not peer_uid.isascii() or not peer_uid.isdecimal():
-            continue
-        path = directory / f"{peer_uid}.json"
-        try:
-            status = path.stat()
-        except OSError:
-            continue
-        score, damage = _peer_values(
-            path, (status.st_ino, status.st_size, status.st_mtime_ns, status.st_ctime_ns),
-            role_name, damage_calculator if own_damage else None, enemy_level,
-        )
-        if score is not None:
-            scores.append(score)
-        if damage is not None:
-            damages.append(damage)
+    if not directory.is_dir():
+        return PanelRanks((), own_damage, ())
+    with os.scandir(directory) as entries:
+        for entry in entries:
+            peer_uid, extension = os.path.splitext(entry.name)
+            if extension != ".json":
+                continue
+            if peer_uid == uid or not peer_uid.isascii() or not peer_uid.isdecimal():
+                continue
+            try:
+                status = entry.stat()
+            except OSError:
+                continue
+            score, damage = _peer_values(
+                entry.path, (status.st_ino, status.st_size, status.st_mtime_ns, status.st_ctime_ns),
+                role_name, damage_calculator if own_damage else None, enemy_level,
+            )
+            if score is not None:
+                scores.append(score)
+            if damage is not None:
+                damages.append(damage)
     return PanelRanks(tuple(scores), own_damage, tuple(damages))
 
 
 async def get_panel_ranks(
-    event, directory: str | Path, uid: int | str, role_name: str, role: dict,
+    directory: str | Path, uid: int | str, role_name: str, role: dict,
     damage_calculator: DamageCalculator | None = None,
 ) -> PanelRanks | None:
-    if not isinstance(event, GroupMessageEvent):
-        return None
     try:
-        members = await get_bot(str(event.self_id)).get_group_member_list(group_id=event.group_id)
         return await asyncio.to_thread(
-            _collect_panel_ranks, members or [], Path(directory), str(uid), role_name, role,
+            _collect_panel_ranks, Path(directory), str(uid), role_name, role,
             damage_calculator,
         )
     except Exception as error:
-        logging.getLogger(__name__).warning("群内面板排名读取失败: %s", type(error).__name__)
+        logging.getLogger(__name__).warning("缓存面板排名读取失败: %s", type(error).__name__)
         return None

@@ -94,7 +94,7 @@ __plugin_meta__ = PluginMetadata(
     """.strip(),
     extra=PluginExtraData(
         author="CRAZYSHIMAKAZE",
-        version="4.3.19",
+        version="4.3.20",
         plugin_type=PluginType.NORMAL,
     ).to_dict(),
 )
@@ -1144,7 +1144,7 @@ async def gen(event: MessageEvent, uid, role_name, at_user):
     await check_role_avaliable(role_name, roles_list, event)
     role_data = player_info.get_roles_info(role_name)
     panel_ranks = await get_panel_ranks(
-        event, player_info_path, uid, role_name, role_data, get_role_dmg
+        player_info_path, uid, role_name, role_data, get_role_dmg
     )
     try:
         img, score = await draw_role_card(

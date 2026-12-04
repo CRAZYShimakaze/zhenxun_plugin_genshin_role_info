@@ -6,6 +6,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal, NamedTuple
 
+from .utils.json_utils import save_json
+
 
 PLAYER_INFO_DIR = Path(__file__).parent / "user_data" / "player_info"
 ROLE_INFO_PATH = Path(__file__).parent / "res" / "json_data" / "role_info.json"
@@ -298,17 +300,11 @@ def _read_json(path: Path) -> dict:
         return json.load(file)
 
 
-def _write_json(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8") as file:
-        json.dump(data, file, ensure_ascii=False, indent=4)
-
-
 def overwrite_uid_binding(qq_id: int, uid: str) -> None:
     path = PLAYER_INFO_DIR / "qq2uid.json"
     bindings = _read_json(path)
     bindings[str(qq_id)] = int(uid)
-    _write_json(path, bindings)
+    save_json(bindings, path)
 
 
 def get_uid_binding(qq_id: int) -> str | None:
@@ -371,7 +367,7 @@ def save_character_cache(uid: str, account_role: dict, detail_data: dict) -> int
     data["大毕业圣遗物"] = 0
     data["小毕业圣遗物"] = 0
     data.setdefault("圣遗物列表", [[], [], [], [], []])
-    _write_json(path, data)
+    save_json(data, path)
     return len(roles)
 
 

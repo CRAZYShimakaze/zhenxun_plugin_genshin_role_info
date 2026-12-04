@@ -1,4 +1,6 @@
 import json
+import os
+import tempfile
 from pathlib import Path
 
 
@@ -11,11 +13,11 @@ def load_json(path: Path | str, encoding: str = "utf-8") -> dict:
         :param encoding: 编码，默认为utf-8
         :return: json字典
     """
-    if isinstance(path, str):
-        path = Path(path)
-    if not path.exists():
-        save_json({}, path, encoding)
-    return json.load(path.open("r", encoding=encoding))
+    try:
+        with Path(path).open(encoding=encoding) as file:
+            return json.load(file)
+    except FileNotFoundError:
+        return {}
 
 
 def save_json(data: dict | list, path: Path | str = None, encoding: str = "utf-8"):
@@ -25,10 +27,15 @@ def save_json(data: dict | list, path: Path | str = None, encoding: str = "utf-8
     :param path: 保存路径
     :param encoding: 编码
     """
-    if isinstance(path, str):
-        path = Path(path)
+    path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    json.dump(data, path.open("w", encoding=encoding), ensure_ascii=False, indent=4)
+    fd, name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding=encoding) as file:
+            json.dump(data, file, ensure_ascii=False, indent=4)
+        os.replace(name, path)
+    finally:
+        Path(name).unlink(missing_ok=True)
 
 
 def get_message_at(data):

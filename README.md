@@ -72,6 +72,7 @@ git clone https://github.com/CRAZYShimakaze/zhenxun_plugin_genshin_role_info.git
 
 ## 数据与同步
 
+- 面板内的「缓存排名」统计机器人缓存中的全部 UID 角色数据，包括未绑定 QQ 的缓存；曲线展示装备评分及默认伤害分布，不受当前群成员范围限制。群聊排行命令仍按当前群成员统计。
 - 2026/11/14 同步 Miao-Plugin `dbc9f479`：新增瓦列里伤害规则；米提亚零命充能评分权重改为 50，一命起保持 40；修正「真语秘匣」，仅水、草角色在月兆达到 1 时获得强化精通及触发暴伤，其他情况仅获得基础精通。
 - 已同步 Miao-Plugin `32ba0087`：补充达妮卡、安娜丝塔夏的资料、别名、天赋映射、圣遗物评分及面板图片，加入春潮、银昼的武器 ID 识别与图片，并将瓦列里的充能评分权重调整为 100。新角色和武器使用上游自带资源，不依赖 Enka 提前收录；这两名角色和两把武器尚无上游伤害规则，资料可能随上游后续调整。
 - 普通角色查询优先读取插件的 UID 本地缓存；首次查询或显式更新时通过 MicroGG/Enka 获取橱窗数据。更新会重建角色、圣遗物归属、角色评分和榜单缓存。
@@ -89,6 +90,11 @@ git clone https://github.com/CRAZYShimakaze/zhenxun_plugin_genshin_role_info.git
 * [NoneBot Plugin GsPanel](https://github.com/monsterxcn/nonebot-plugin-gspanel)的评分计算
 
 ## 更新
+
+**2026/12/04**[v4.3.20]
+
+1. 面板排名改为统计全部本地角色缓存，优化曲线数值及 ACE/MAX 评分图标
+2. 缓存改用原子写入，忽略本地 user_data 数据
 
 **2026/11/25**[v4.3.19]
 
