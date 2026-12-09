@@ -5,7 +5,6 @@ import re
 import shutil
 import time
 from datetime import datetime
-from pathlib import Path
 
 import httpx
 import nonebot
@@ -30,19 +29,23 @@ from zhenxun.services.log import logger
 from zhenxun.utils.enum import PluginType
 
 # 金币扣费装饰器已停用
+from .group_role_cards import check_role, group_role_message
+from .binding import bind_uid, get_uid, unbind_uid
 from .utils.panel_ranks import get_panel_ranks
-from .battle_records import BATTLE_COMMAND_PATTERN, build_battle_report, parse_battle_command
+from . import equipment_commands
+from .mys_commands import (
+    mys_update_panel,
+    battle_record,
+    exploration_record,
+    _mys_role_error,
+    _update_panel_from_mys,
+    _query_battle_record,
+    _query_exploration,
+)
 from .utils.download_utils import DownloadError
 from .data_source.damage import get_role_dmg
-from .data_source.damage.recommend import DamageTargetError
 from .data_source.draw_artifact_card import draw_artifact_card
 from .data_source.draw_role_rank_card import draw_role_rank_card
-from .data_source.draw_recommend_card import (
-    gen_artifact_adapt,
-    gen_artifact_recommend,
-    gen_attribute_set_recommend,
-    gen_suit_recommend,
-)
 from .data_source.draw_role_card import MissingIconSourceError, draw_role_card
 from .data_source.draw_update_card import draw_role_pic
 from .utils.card_utils import (
@@ -94,7 +97,7 @@ __plugin_meta__ = PluginMetadata(
     """.strip(),
     extra=PluginExtraData(
         author="CRAZYSHIMAKAZE",
-        version="4.3.20",
+        version="4.3.21",
         plugin_type=PluginType.NORMAL,
     ).to_dict(),
 )
@@ -145,235 +148,19 @@ import_artifact = on_message(permission=PRIVATE, priority=1, block=False)
 # import_artifact = on_notice(priority=1, block=False)
 import_artifact_hint = on_command("圣遗物导入", priority=4, block=True)
 check = on_command("gsck", permission=SUPERUSER, priority=4, block=True)
-mys_update_panel = on_command("米游社更新原神面板", priority=3, block=True)
-battle_record = on_regex(BATTLE_COMMAND_PATTERN, priority=3, block=True)
-_battle_record_inflight: set[int] = set()
-exploration_record = on_regex(r"^\s*原神探索度\s*$", priority=3, block=True)
-_exploration_inflight: set[int] = set()
-
 client = httpx.AsyncClient(timeout=120)
-
-
-def _mys_role_error(user: dict | None) -> str:
-    if not user:
-        return "请先发送「扫码登录」绑定米游社账号"
-    roles = user.get("game_roles", {}).get("genshin", [])
-    if not isinstance(roles, list) or not roles:
-        return "当前米游社账号没有原神角色"
-    chosen_count = sum(
-        isinstance(role, dict) and role.get("is_chosen") is True for role in roles
-    )
-    if len(roles) > 1 and chosen_count != 1:
-        return "检测到多个原神 UID，且无法确定米游社当前角色"
-    return ""
-
-
-async def _update_panel_from_mys(event: MessageEvent) -> str | Message:
-    try:
-        from ..mys_sign.data_store import load_user
-        from ..mys_sign.mys_api import MysAPI
-        from .mys_sync import sync_single_genshin_uid
-    except Exception as error:
-        return f"加载米游社面板更新服务失败: {error}"
-
-    user = load_user(event.user_id)
-    if error := _mys_role_error(user):
-        return error
-
-    async def notify_captcha(link: str) -> None:
-        await mys_update_panel.send(
-            MessageSegment.reply(event.message_id)
-            + "更新原神面板需要完成验证码，请在 3 分钟内打开链接：\n"
-            + link
-            + "\n验证完成后将自动继续更新"
-        )
-
-    api = MysAPI()
-    try:
-        result = await sync_single_genshin_uid(
-            event.user_id,
-            user,
-            api,
-            notify_captcha,
-        )
-    finally:
-        await api.close()
-
-    if result.status == "synced":
-        player_info = PlayerInfo(result.uid)
-        roles_list = player_info.get_roles_list()
-        try:
-            await check_artifact(event, player_info, roles_list, result.uid, True)
-        except Exception as error:
-            return (
-                f"原神角色信息已更新，共更新 {result.role_count} 个角色；"
-                f"圣遗物列表和榜单更新失败: {error}"
-            )
-        try:
-            update_image = await draw_role_pic(result.uid, roles_list, player_info)
-        except Exception as error:
-            return (
-                f"原神面板数据更新完成，共更新 {result.role_count} 个角色，"
-                f"但更新图生成失败: {error}"
-            )
-        return update_image + (
-            f"\n原神面板更新完成，共更新 {result.role_count} 个角色，"
-            "已同步角色装备圣遗物及榜单"
-        )
-    if result.status == "failed":
-        return f"原神面板更新失败: {result.error}"
-    return "当前米游社账号无法确定唯一原神 UID"
 
 
 @mys_update_panel.handle()
 async def _(event: MessageEvent):
-    message = await _update_panel_from_mys(event)
+    message = await _update_panel_from_mys(event, check_artifact)
     await mys_update_panel.finish(MessageSegment.reply(event.message_id) + message)
-
-
-async def _query_battle_record(event: MessageEvent) -> str | MessageSegment:
-    query = parse_battle_command(event.get_plaintext())
-    if query is None:
-        return "请使用「深渊」「剧诗」或「幽境 / 危战」，末尾可加「上期」"
-    if event.user_id in _battle_record_inflight:
-        return "你的战绩正在查询中，请稍候"
-    try:
-        from ..mys_sign.data_store import load_user
-        from ..mys_sign.mys_api import MysAPI
-        from .mys_sync import select_genshin_role
-
-        user = load_user(event.user_id)
-    except Exception:
-        return "读取米游社登录状态失败，请稍后重试"
-    if error := _mys_role_error(user):
-        return error
-    role = select_genshin_role(user)
-    if not role or not role.get("game_uid") or not role.get("region"):
-        return "米游社原神角色信息不完整，请重新扫码登录"
-
-    async def notify_captcha(link: str) -> None:
-        await battle_record.send(
-            MessageSegment.reply(event.message_id)
-            + "查询原神战绩需要完成验证码，请在 3 分钟内打开链接：\n"
-            + link
-            + "\n验证完成后将自动继续查询"
-        )
-
-    _battle_record_inflight.add(event.user_id)
-    try:
-        await battle_record.send(MessageSegment.reply(event.message_id) + "正在查询米游社战绩，请稍候…")
-        api = MysAPI()
-        try:
-            data = await api.get_genshin_battle_records(
-                user,
-                uid=str(role["game_uid"]),
-                region=str(role["region"]),
-                kind=query.kind,
-                schedule_type=query.schedule_type,
-                captcha_notifier=notify_captcha,
-            )
-        finally:
-            await api.close()
-        report = build_battle_report(
-            query.kind, data,
-            uid=str(role["game_uid"]),
-            nickname=str(role.get("nickname") or "旅行者"),
-            schedule_type=query.schedule_type,
-        )
-        try:
-            from .battle_render import render_battle_report
-
-            image = await render_battle_report(report)
-        except Exception as error:
-            logger.warning(f"原神战绩图片生成失败: kind={query.kind}, error={type(error).__name__}")
-            if report["empty_message"]:
-                return report["empty_message"]
-            summary = "\n".join(f"{item['label']}：{item['value']}" for item in report["metrics"])
-            hero = report["hero"]
-            return (
-                f"{report['title']}（{report['period_label']}）\n"
-                f"{hero['label']}：{hero['value']} {hero['unit']}\n{summary}\n"
-                "战绩数据已获取，图片生成失败，请稍后重试"
-            )
-        return MessageSegment.image(image)
-    except RuntimeError as error:
-        return f"原神战绩查询失败：{error}"
-    except Exception as error:
-        logger.warning(f"原神战绩查询失败: kind={query.kind}, error={type(error).__name__}")
-        return "原神战绩查询失败，请稍后重试"
-    finally:
-        _battle_record_inflight.discard(event.user_id)
 
 
 @battle_record.handle()
 async def _(event: MessageEvent):
     message = await _query_battle_record(event)
     await battle_record.finish(MessageSegment.reply(event.message_id) + message)
-
-
-async def _query_exploration(event: MessageEvent) -> str | MessageSegment:
-    if event.user_id in _exploration_inflight:
-        return "你的探索度正在查询中，请稍候"
-    try:
-        from ..mys_sign.data_store import load_user
-        from ..mys_sign.mys_api import MysAPI
-        from .mys_sync import select_genshin_role
-
-        user = load_user(event.user_id)
-    except Exception:
-        return "读取米游社登录状态失败，请稍后重试"
-    if error := _mys_role_error(user):
-        return error
-    role = select_genshin_role(user)
-    if not role or not role.get("game_uid") or not role.get("region"):
-        return "米游社原神角色信息不完整，请重新扫码登录"
-
-    async def notify_captcha(link: str) -> None:
-        await exploration_record.send(
-            MessageSegment.reply(event.message_id)
-            + "查询原神探索度需要完成验证码，请在 3 分钟内打开链接：\n"
-            + link
-            + "\n验证完成后将自动继续查询"
-        )
-
-    _exploration_inflight.add(event.user_id)
-    try:
-        api = MysAPI()
-        try:
-            data = await api.get_genshin_exploration(
-                user,
-                uid=str(role["game_uid"]),
-                region=str(role["region"]),
-                captcha_notifier=notify_captcha,
-            )
-        finally:
-            await api.close()
-        from .exploration import build_exploration_report
-        from .exploration_render import render_exploration_report
-
-        report = build_exploration_report(
-            data, uid=str(role["game_uid"]),
-            nickname=str(role.get("nickname") or "旅行者"),
-        )
-        try:
-            image = await render_exploration_report(report)
-        except Exception as error:
-            logger.warning(f"原神探索度图片生成失败: error={type(error).__name__}")
-            if report["empty_message"]:
-                return report["empty_message"]
-            summary = "\n".join(
-                f"{region['name']}：{region['percentage'] + '%' if region['available'] else '—'}"
-                for region in report["regions"]
-            )
-            return f"原神探索度\n{summary}\n探索数据已获取，图片生成失败，请稍后重试"
-        return MessageSegment.image(image)
-    except RuntimeError as error:
-        return f"原神探索度查询失败：{error}"
-    except Exception as error:
-        logger.warning(f"原神探索度查询失败: error={type(error).__name__}")
-        return "原神探索度查询失败，请稍后重试"
-    finally:
-        _exploration_inflight.discard(event.user_id)
 
 
 @exploration_record.handle()
@@ -396,24 +183,6 @@ def get_role_name(role):
             role_name = item
             break
     return role_name
-
-
-async def get_uid(user_qq):
-    qq2uid = load_json(f"{player_info_path}/qq2uid.json")
-    return qq2uid.get(str(user_qq), "")
-
-
-def bind_uid(user_qq, uid):
-    qq2uid = load_json(f"{player_info_path}/qq2uid.json")
-    qq2uid[str(user_qq)] = uid
-    save_json(qq2uid, f"{player_info_path}/qq2uid.json")
-
-
-def unbind_uid(user_qq):
-    qq2uid = load_json(f"{player_info_path}/qq2uid.json")
-    qq2uid.pop(str(user_qq))
-    save_json(qq2uid, f"{player_info_path}/qq2uid.json")
-
 
 async def get_msg_uid(event):
     at_user = get_message_at(event.json())
@@ -553,14 +322,16 @@ async def _(event: MessageEvent, arg: tuple[str, ...] = RegexGroup()):
             )
         bind_uid(event.user_id, msg)
         await bind.finish(  # MessageSegment.reply(event.message_id) +
-            f"已成功添加原神uid：{msg}"
+            f"已成功添加原神uid：{msg}\n"
+            "在游戏内公开要查询的角色及其详情，然后发送「更新原神面板」。\n"
+            "发送「角色名面板」查看角色，例如「刻晴面板」。\n"
+            "发送「圣遗物榜单」查看自己的装备评分排行。"
         )
 
 
 @unbind.handle()
 async def _(event: MessageEvent):
-    if get_uid(event.user_id):
-        unbind_uid(event.user_id)
+    if unbind_uid(event.user_id):
         await unbind.send(  # MessageSegment.reply(event.message_id) +
             "用户数据删除成功..."
         )
@@ -568,302 +339,24 @@ async def _(event: MessageEvent):
 
 @import_artifact_hint.handle()
 async def _():
-    await import_artifact_hint.send(
-        "请在PC端按以下步骤操作\n1.下载https://github.com/1803233552/yas/releases/download/v0.1.28/yas_artifact_v0.1.28.exe\n2.打开原神，切换到背包圣遗物页面，将背包拉到最上面\n3.在该目录下命令行窗口输入./yas_artifact_v0.1.28.exe -f good --min-level 20命令,开始扫描\n4.扫描完成后，添加机器人为好友，将生成的good.json文件私聊发送给机器人即可。"
-    )
+    return await equipment_commands.send_import_instructions(import_artifact_hint)
 
 
 @import_artifact.handle()
 async def import_artifact(bot: Bot, event):
-    file_segment = next((segment for segment in event.message if segment.type == "file"), None)
-    if not file_segment or file_segment.data.get("file") != "good.json":
-        return
-    file_id = file_segment.data.get("file_id")
-    if not file_id:
-        await bot.send_private_msg(user_id=event.user_id, message="good.json缺少文件标识，请重新发送。")
-        return
-
-    convert = load_json(path=f"{json_path}/convert.json")
-    role = role_info_json
-    name = convert.get("名称")
-    # icon = artifact.get('图标')
-    icon = artifact_info.get("Name")
-    suit = convert.get("套装")
-    pos = convert.get("位置")
-    main = convert.get("主词条")
-    sub = convert.get("副词条")
-
-    uid = await get_msg_uid(event)
-    player_info, _ = await get_enka_info(uid, update_info=False, event=event)
-    try:
-        file_info = await bot.call_api("get_private_file_url", file_id=file_id)
-        file_url = file_info.get("url", "")
-        if not file_url:
-            raise ValueError("未获取到私聊文件下载地址")
-        response = await client.get(file_url, follow_redirects=True)
-        response.raise_for_status()
-        decoded_data = response.content
-    except Exception as e:
-        print(f"good.json读取失败: {e}")
-        await bot.send_private_msg(
-            user_id=event.user_id,
-            message="good.json读取失败，请重新发送文件后再试。",
-        )
-        return
-
-    with open(f"{player_info_path}/{uid}_artifact.json", "wb") as file:
-        file.write(decoded_data)
-    try:
-        arti = load_json(path=f"{player_info_path}/{uid}_artifact.json")
-    except Exception as e:
-        print(f"good.json解析失败: {e}")
-        await bot.send_private_msg(
-            user_id=event.user_id,
-            message="good.json格式不正确，无法导入。",
-        )
-        return
-    if "artifacts" in arti:
-        await bot.send_private_msg(user_id=event.user_id, message="检测到圣遗物缓存文件,正在导入...")
-        same = 0
-        diff = 0
-        player_info.data["圣遗物列表"] = [[], [], [], [], []]
-        conver_name = ["生之花", "死之羽", "时之沙", "空之杯", "理之冠"]
-        for item in arti.get("artifacts"):
-            if item.get("level", 0) == 20 and item.get("rarity", 0) == 5:
-                mainstatkey = item.get("mainStatKey", "")
-                substats = item.get("substats", [])
-                pos_id = pos.get(item.get("slotKey", ""))
-                pos_name = conver_name[pos_id]
-                arti_name = name.get(suit.get(item.get("setKey", "")))[pos_id]
-                for key, value in icon.items():
-                    if value == arti_name:
-                        icon_name = key
-                        break
-                else:
-                    print("wrong!")
-                role_name = ""
-                for key, value in role.items():
-                    print(value["英文名"], item.get("location", ""))
-                    if value["英文名"] == item.get("location", ""):
-                        role_name = key
-                        break
-                artifact_single = {
-                    "名称": arti_name,
-                    "图标": icon_name,
-                    "部位": pos_name,
-                    "所属套装": suit.get(item.get("setKey", "")),
-                    "等级": item.get("level", 0),
-                    "星级": item.get("rarity", 0),
-                    "角色": role_name,
-                    "主属性": {
-                        "属性名": main.get(mainstatkey, "")["属性名"],
-                        "属性值": main.get(mainstatkey, "")["属性值"],
-                    },
-                    "词条": [
-                        {
-                            "属性名": sub.get(substats[0].get("key", "")),
-                            "属性值": int(substats[0].get("value", 0)) if substats[0].get("value", 0) % 1 == 0 else round(substats[0].get("value", 0), 1),
-                        },
-                        {
-                            "属性名": sub.get(substats[1].get("key", "")),
-                            "属性值": int(substats[1].get("value", 0)) if substats[1].get("value", 0) % 1 == 0 else round(substats[1].get("value", 0), 1),
-                        },
-                        {
-                            "属性名": sub.get(substats[2].get("key", "")),
-                            "属性值": int(substats[2].get("value", 0)) if substats[2].get("value", 0) % 1 == 0 else round(substats[2].get("value", 0), 1),
-                        },
-                        {
-                            "属性名": sub.get(substats[3].get("key", "")),
-                            "属性值": int(substats[3].get("value", 0)) if substats[3].get("value", 0) % 1 == 0 else round(substats[3].get("value", 0), 1),
-                        },
-                    ],
-                }
-                if artifact_single not in player_info.data["圣遗物列表"][pos_id]:
-                    player_info.data["圣遗物列表"][pos_id].append(copy.deepcopy(artifact_single))
-                    diff += 1
-                else:
-                    same += 1
-        player_info.save()
-        await bot.send_private_msg(
-            user_id=event.user_id,
-            message=f"UID{uid}的缓存圣遗物已导入,本次共导入{diff}个,重复圣遗物{same}个.",
-        )
+    return await equipment_commands.import_equipment_file(bot, event)
 
 
 @artifact_adapt.handle()
 # @gold_cost(coin=1, percent=1)
 async def test(bot: Bot, event: MessageEvent, args: tuple[str, ...] = RegexGroup()):
-    msg = args[0].strip(), args[1].strip()
-    uid = await get_msg_uid(event)
-    if msg[1] not in ["花", "羽", "沙", "杯", "冠"]:
-        return await artifact_adapt.finish("请输入正确角色名和圣遗物名称(花羽沙杯冠)...", at_sender=True)
-    role = msg[0]
-    pos = ["花", "羽", "沙", "杯", "冠"].index(msg[1])
-    role_name = get_role_name(role)
-    if not role_name:
-        return
-    player_info, _ = await get_enka_info(uid, update_info=False, event=event)
-    roles_list = player_info.get_roles_list()
-    await check_role_avaliable(role_name, roles_list, event)
-    role_data = player_info.get_roles_info(role_name)
-    pos_list = 0
-    for index, item in enumerate(role_data["圣遗物"]):
-        if item["部位"] == ["生之花", "死之羽", "时之沙", "空之杯", "理之冠"][pos]:
-            pos_list = index
-            break
-    else:
-        await artifact_adapt.finish(  # MessageSegment.reply(event.message_id) +
-            f"{role_name}{pos}号位没有圣遗物！", at_sender=False
-        )
-    img, _ = await gen_artifact_adapt(  # MessageSegment.reply(event.message_id) +
-        f"{role}圣遗物适配({msg[1]})",
-        role_data["圣遗物"][pos_list],
-        uid,
-        role,
-        pos,
-        __plugin_version__,
-    )
-    await artifact_adapt.send(img)
+    return await equipment_commands.show_equipment_fit(event, args, artifact_adapt)
 
 
 @artifact_recommend.handle()
 # @gold_cost(coin=1, percent=1)
 async def test(bot: Bot, event: MessageEvent, args: tuple[str, ...] = RegexGroup()):
-    msg = args[0].strip(), args[1].strip()
-    damage_index = int(args[2]) if args[2] else None
-    pos = ["花", "羽", "沙", "杯", "冠", "套"].index(msg[1])
-    is_suit = msg[1] == "套"
-    attribute_match = (
-        re.fullmatch(r"(.+?)(独立)?(生命|攻击|精通)", msg[0])
-        if is_suit
-        else None
-    )
-    attribute_role = get_role_name(attribute_match[1].strip()) if attribute_match else ""
-    main_prop = [
-        "爆伤",
-        "暴击",
-        "精通",
-        "生命",
-        "防御",
-        "攻击",
-        "火伤",
-        "冰伤",
-        "雷伤",
-        "物伤",
-        "风伤",
-        "水伤",
-        "岩伤",
-        "草伤",
-        "治疗",
-        "充能",
-    ]
-    suit_name = ""
-    occupy = False
-    if attribute_role:
-        role_name = attribute_role
-        element = attribute_match[3]
-        occupy = bool(attribute_match[2])
-    else:
-        element = ""
-        info = msg[0]
-        for item in main_prop:
-            if item in info:
-                element = item
-                info = info.replace(item, "")
-                break
-        if "独立" in info:
-            info = info.replace("独立", "")
-            occupy = True
-        for item in artifact_info["Info"]:
-            if item[:2] in info:
-                suit_name = item
-                info = info.replace(item[:2], "")
-                break
-        role_name = get_role_name(info)
-        if not role_name or (is_suit and element and not suit_name):
-            return
-    uid = await get_msg_uid(event)
-    player_info, _ = await get_enka_info(uid, update_info=False, event=event)
-    artifact_pos_list = []
-    if not is_suit:
-        artifact_pos_list = player_info.get_artifact_list(pos)
-        if not artifact_pos_list:
-            return await artifact_recommend.finish(  # MessageSegment.reply(event.message_id) +
-                f"{pos}号位没有圣遗物缓存！请先执行'更新面板'指令！", at_sender=False
-            )
-    roles_list = player_info.get_roles_list()
-    await check_role_avaliable(role_name, roles_list, event)
-    role_data = player_info.get_roles_info(role_name)
-    command_suffix = str(damage_index) if damage_index is not None else ""
-    recommendation_target = (
-        f"五星{element}2+2套装"
-        if attribute_role
-        else f"{suit_name}{element}{'套装' if is_suit else msg[1]}"
-    )
-    recommendation_metric = "伤害" if damage_index is not None else "评分"
-    if is_suit and damage_index is not None:
-        progress = f"正在从圣遗物缓存中搜索{recommendation_target}搭配，按第{damage_index}项期望伤害比较，请稍后..."
-    else:
-        progress = f"正在从圣遗物缓存中匹配{recommendation_metric}最高的{recommendation_target}搭配，请稍后..."
-    await artifact_recommend.send(progress, at_sender=True)
-    try:
-        if not is_suit:
-            img, target_title = await gen_artifact_recommend(
-                f"{role_name}{suit_name}{element}{msg[1]}推荐{command_suffix}",
-                role_data,
-                artifact_pos_list,
-                uid,
-                role_name,
-                pos,
-                element,
-                suit_name,
-                __plugin_version__,
-                damage_index,
-                player_info,
-            )
-        elif attribute_role:
-            independent = "独立" if occupy else ""
-            img, target_title = await gen_attribute_set_recommend(
-                f"{independent}{element}套推荐{command_suffix}",
-                role_data,
-                player_info,
-                uid,
-                element,
-                __plugin_version__,
-                occupy=occupy,
-                damage_index=damage_index,
-            )
-        else:
-            img, target_title = await gen_suit_recommend(
-                f"{suit_name}{element}套推荐{command_suffix}",
-                role_data,
-                player_info,
-                uid,
-                role_name,
-                suit_name,
-                occupy,
-                __plugin_version__,
-                damage_index,
-            )
-    except DamageTargetError as error:
-        return await artifact_recommend.finish(str(error), at_sender=True)
-    except (DownloadError, MissingIconSourceError):
-        return await artifact_recommend.finish(
-            "圣遗物图标资源获取失败，请更新原神面板后重试。",
-            at_sender=True,
-        )
-    if not img:
-        if attribute_role:
-            scope = "独立" if occupy else ""
-            return await artifact_recommend.finish(
-                f"未找到符合条件的五星{element}{scope}2+2搭配，需要两种不同的{element}两件套和一件五星散件。",
-                at_sender=True,
-            )
-        return await artifact_recommend.finish("未找到符合条件的圣遗物推荐!")
-    target_note = f"目标伤害：{damage_index}.{target_title}\n" if damage_index is not None and target_title else ""
-    await artifact_recommend.send(  # MessageSegment.reply(event.message_id) +
-        img + target_note + "注:仅根据当前缓存圣遗物进行推荐,发送'圣遗物导入'可导入背包内所有圣遗物."
-    )
+    return await equipment_commands.recommend_equipment(event, args, artifact_recommend)
 
 
 @group_artifact_list.handle()
@@ -1040,65 +533,19 @@ async def _(event: MessageEvent, args: tuple[str, ...] = RegexGroup()):
 
 
 @group_best.handle()
-async def _(event: GroupMessageEvent, args: tuple[str, ...] = RegexGroup()):
-    role = args[1].strip()
-    role = get_role_name(role)
-    if not role:
-        return
-    role_path = f"{group_info_path}/{event.group_id}/{role}"
-    if not os.path.exists(role_path):
-        await group_best.finish(  # MessageSegment.reply(event.message_id) +
-            f"本群还没有{role}的数据收录哦！赶快去查询吧！", at_sender=False
-        )
-    else:
-        data = sorted(os.listdir(role_path), key=lambda x: float(x.split("-")[0]))
-        role_info = data[-1]
-        role_pic = load_image(f"{role_path}/{role_info}")
-        role_pic = image_build(img=role_pic, quality=100, mode="RGB")
-        bot = nonebot.get_bot()
-        try:
-            qq_name = await bot.get_group_member_info(
-                group_id=event.group_id,
-                user_id=int(role_info.split("-")[-1].rstrip(".png")),
-            )
-            qq_name = qq_name["card"] or qq_name["nickname"]
-        except:
-            qq_name = await bot.get_stranger_info(user_id=int(role_info.split("-")[-1].rstrip(".png")))
-            qq_name = qq_name["nickname"]
-        await group_best.send(  # MessageSegment.reply(event.message_id) +
-            f"本群最强{role}!仅根据圣遗物评分评判.\n由'{qq_name}'查询\n" + role_pic
-        )
+async def _(bot: Bot, event: GroupMessageEvent, args: tuple[str, ...] = RegexGroup()):
+    role = get_role_name(args[1].strip())
+    if role:
+        message = await group_role_message(bot, event.group_id, role, best=True)
+        await group_best.finish(message, at_sender=False)
 
 
 @group_worst.handle()
-async def _(event: GroupMessageEvent, args: tuple[str, ...] = RegexGroup()):
-    role = args[1].strip()
-    role = get_role_name(role)
-    if not role:
-        return
-    role_path = f"{group_info_path}/{event.group_id}/{role}"
-    if not os.path.exists(role_path) or len(os.listdir(role_path)) < 2:
-        await group_worst.finish(  # MessageSegment.reply(event.message_id) +
-            f"本群还没有最菜{role}的数据收录哦！赶快去查询吧！", at_sender=False
-        )
-    else:
-        data = sorted(os.listdir(role_path), key=lambda x: float(x.split("-")[0]))
-        role_info = data[0]
-        role_pic = load_image(f"{role_path}/{role_info}")
-        role_pic = image_build(img=role_pic, quality=100, mode="RGB")
-        bot = nonebot.get_bot()
-        try:
-            qq_name = await bot.get_group_member_info(
-                group_id=event.group_id,
-                user_id=int(role_info.split("-")[-1].rstrip(".png")),
-            )
-            qq_name = qq_name["card"] or qq_name["nickname"]
-        except:
-            qq_name = await bot.get_stranger_info(user_id=int(role_info.split("-")[-1].rstrip(".png")))
-            qq_name = qq_name["nickname"]
-        await group_worst.send(  # MessageSegment.reply(event.message_id) +
-            f"本群最菜{role}!仅根据圣遗物评分评判.\n由'{qq_name}'查询\n" + role_pic
-        )
+async def _(bot: Bot, event: GroupMessageEvent, args: tuple[str, ...] = RegexGroup()):
+    role = get_role_name(args[1].strip())
+    if role:
+        message = await group_role_message(bot, event.group_id, role, best=False)
+        await group_worst.finish(message, at_sender=False)
 
 
 @reset_best.handle()
@@ -1191,51 +638,6 @@ async def update(event: MessageEvent, uid, group_save):
     await get_card.send(  # MessageSegment.reply(event.message_id) +
         await draw_role_pic(uid, update_role_list, player_info)
     )
-
-
-def check_role(role_name, event, img, score):
-    if isinstance(event, GroupMessageEvent) and str(score)[-1] != "*":
-        role_path = f"{group_info_path}/{event.group_id}/{role_name}/{score}-{event.user_id}.png"
-        role_path = Path(role_path)
-        role_path.parent.mkdir(parents=True, exist_ok=True)
-        if not os.listdir(role_path.parent):
-            img.save(role_path)
-            return f"恭喜成为本群最强{role_name}!\n"
-        else:
-            data = sorted(os.listdir(role_path.parent), key=lambda x: float(x.split("-")[0]))
-            role_info_best = data[-1].split("-")
-            if len(os.listdir(role_path.parent)) == 1:
-                img.save(role_path)
-                if float(role_info_best[0]) <= score:
-                    old_best = int(role_info_best[1].rstrip(".png"))
-                    if old_best != event.user_id:
-                        return Message(f"恭喜你击败{MessageSegment.at(old_best)}成为本群最强{role_name}!\n")
-                    else:
-                        return f"你仍然是本群最强{role_name}!\n"
-                else:
-                    return f"恭喜你成为本群最菜{role_name}!\n"
-            else:
-                if float(role_info_best[0]) <= score:
-                    os.unlink(f"{role_path.parent}/{data[-1]}")
-                    img.save(role_path)
-                    old_best = int(role_info_best[1].rstrip(".png"))
-                    if old_best != event.user_id:
-                        return Message(f"恭喜你击败{MessageSegment.at(old_best)}成为本群最强{role_name}!\n")
-                    else:
-                        return f"你仍然是本群最强{role_name}!\n"
-                else:
-                    role_info_worst = data[0].split("-")
-                    if float(role_info_worst[0]) >= score:
-                        os.unlink(f"{role_path.parent}/{data[0]}")
-                        img.save(role_path)
-                        old_worst = int(role_info_worst[1].rstrip(".png"))
-                        if old_worst != event.user_id:
-                            return Message(f"恭喜你帮助{MessageSegment.at(old_worst)}摆脱最菜{role_name}的头衔!\n")
-                        else:
-                            return f"你仍然是本群最菜{role_name}!\n"
-                    else:
-                        return ""
-    return ""
 
 
 def check_group_artifact(event, player_info):

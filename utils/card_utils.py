@@ -386,10 +386,7 @@ class PlayerInfo:
                 panel_weapon["name"] if panel_weapon else
                 weapon_loc["zh-cn"][weapon_data["flat"]["nameTextMapHash"]]
             )
-            weapon_info["图标"] = (
-                f"Miao_Weapon_{panel_weapon['id']}" if panel_weapon else
-                weapon_data["flat"]["icon"]
-            )
+            weapon_info["图标"] = weapon_data["flat"]["icon"]
             # weapon_info["类型"] = weapon["Type"][weapon_info["名称"]]
             weapon_info["等级"] = weapon_data["weapon"]["level"]
             weapon_info["星级"] = weapon_data["flat"]["rankLevel"]
