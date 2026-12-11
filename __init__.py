@@ -97,7 +97,7 @@ __plugin_meta__ = PluginMetadata(
     """.strip(),
     extra=PluginExtraData(
         author="CRAZYSHIMAKAZE",
-        version="4.3.21",
+        version="4.3.22",
         plugin_type=PluginType.NORMAL,
     ).to_dict(),
 )

@@ -72,6 +72,7 @@ git clone https://github.com/CRAZYShimakaze/zhenxun_plugin_genshin_role_info.git
 
 ## 数据与同步
 
+- 2026/12/10 对照 Miao-Plugin `f57549fc`：补充「肇史之遗」「遥天奉翠华引」的识别、推荐与套装增益；同步八重神子、妮露默认伤害项、可莉六命条目显示条件及希诺宁战斗配装评分。补充「炎烈狮牙」ID 识别，更新春潮、银昼资料；新武器伤害规则以上游已提供的内容为准。
 - 面板内的「缓存排名」统计机器人缓存中的全部 UID 角色数据，包括未绑定 QQ 的缓存；曲线展示装备评分及默认伤害分布，不受当前群成员范围限制。群聊排行命令仍按当前群成员统计。
 - 2026/11/14 同步 Miao-Plugin `dbc9f479`：新增瓦列里伤害规则；米提亚零命充能评分权重改为 50，一命起保持 40；修正「真语秘匣」，仅水、草角色在月兆达到 1 时获得强化精通及触发暴伤，其他情况仅获得基础精通。
 - 已同步 Miao-Plugin `32ba0087`：补充达妮卡、安娜丝塔夏的资料、别名、天赋映射、圣遗物评分，加入春潮、银昼的武器 ID 识别，并将瓦列里的充能评分权重调整为 100。角色和武器图片按需加载；这两名角色和两把武器尚无上游伤害规则，资料可能随上游后续调整。
@@ -90,6 +91,10 @@ git clone https://github.com/CRAZYShimakaze/zhenxun_plugin_genshin_role_info.git
 * [NoneBot Plugin GsPanel](https://github.com/monsterxcn/nonebot-plugin-gspanel)的评分计算
 
 ## 更新
+
+**2026/12/11**[v4.3.22]
+
+1. 同步 Miao 新圣遗物、默认伤害项、命座条件、评分及武器识别数据。
 
 **2026/12/10**[v4.3.21]
 

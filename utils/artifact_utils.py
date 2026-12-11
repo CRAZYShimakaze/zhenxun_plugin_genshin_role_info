@@ -681,7 +681,7 @@ def get_effective(data):
                     "cpct": 100,
                     "cdmg": 100,
                     "mastery": 0,
-                    "dmg": 80,
+                    "dmg": 100,
                     "phy": 0,
                     "recharge": 55,
                     "heal": 70,
@@ -709,13 +709,6 @@ def get_effective(data):
             if len(data["命座"]) >= 4:
                 weight["recharge"] = 30
                 suffix += "4命"
-        elif role_name == "希诺宁":
-            if data["属性"]["暴击率"] * 2 + data["属性"]["暴击伤害"] >= 2.4:
-                weight["cpct"] = 100
-                weight["cdmg"] = 100
-                weight["recharge"] = 55
-                weight["heal"] = 70
-                suffix += "战斗"
         elif role_name == "申鹤":
             if crit_value >= 2.4:
                 weight["cpct"] = 100
