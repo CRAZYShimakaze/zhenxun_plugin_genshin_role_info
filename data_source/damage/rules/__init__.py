@@ -111,7 +111,7 @@ def _apply_value(context: DamageContext, key: str, value: float) -> None:
     attr = context.attr
     value = float(value)
     skill_match = re.fullmatch(
-        r"(a|a2|a3|e|e2|q|q2|q3|t|t2|me|xe|xe2|mt|dot|break|nightsoul)"
+        r"(a|a2|a3|e|e2|q|q2|q3|t|t2|me|xe|xe2|mt|dot|break|nightsoul|stellar)"
         r"(Def|Ignore|Dmg|Enemydmg|Plus|Pct|Cpct|Cdmg|Multi|Elevated|Merrymakes)",
         key,
     )

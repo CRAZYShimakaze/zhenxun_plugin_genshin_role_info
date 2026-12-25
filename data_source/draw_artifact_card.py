@@ -237,4 +237,4 @@ async def draw_artifact_card(
             text_info = f"\n大毕业圣遗物{ace2_num}个,小毕业圣遗物{ace_num}个.\n最高评分为{artifact_pk[0]['角色']}{round(artifact_pk[0]['评分'], 2)}分的{artifact_pk[0]['名称']}!"
         else:
             text_info = f"\n大毕业圣遗物{ace2_num}个,小毕业圣遗物{ace_num}个.\n最高评分为{name}{round(artifact_pk[0]['评分'], 2)}分的{artifact_pk[0]['名称']}!"
-    return image_build(img=bg, quality=100, mode="RGB"), text_info
+    return image_build(img=bg, quality=90, mode="RGB"), text_info

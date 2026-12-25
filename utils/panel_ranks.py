@@ -1,12 +1,10 @@
-"""Distributions across all locally cached role panels."""
+"""Distributions for eligible panels in the current group."""
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import math
-import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import lru_cache
@@ -68,7 +66,7 @@ class PanelRanks:
 
         ink = Image.new("RGBA", panel.size)
         draw = ImageDraw.Draw(ink)
-        draw.text((24, 13), "缓存排名", font=get_font(30), fill="#ead59f")
+        draw.text((24, 13), "本群排名", font=get_font(30), fill="#ead59f")
         line = (255, 255, 255, 75)
         for y in (60, 116, 357):
             draw.line((0, y, width, y), fill=line, width=2)
@@ -83,7 +81,7 @@ class PanelRanks:
         _draw_chart(
             panel, draw, get_font, 474 if self.damage else 0, 474 if self.damage else width,
             f"{score_title}排名", f"{score_title.removesuffix('评分')}总分",
-            float(score), self.scores,
+            round(float(score), 2), self.scores,
         )
         return Image.alpha_composite(panel, ink)
 
@@ -168,68 +166,42 @@ def _draw_chart(panel, draw, get_font, x, width, title, detail, value, peers, *,
 
 
 @lru_cache(maxsize=4096)
-def _peer_values(
-    path: str, cache_version: tuple[int, int, int, int], role_name: str,
-    damage_calculator: DamageCalculator | None, enemy_level: int | float | str | None,
-) -> tuple[float | None, float | None]:
-    """Reuse calculation results until the underlying panel cache changes."""
-    roles = _read_object(Path(path)).get("角色")
+def _peer_damage(
+    path: Path, cache_version: tuple[int, int, int, int], role_name: str,
+    damage_calculator: DamageCalculator, enemy_level: int | float | str | None,
+) -> float | None:
+    roles = _read_object(path).get("角色")
     peer = roles.get(role_name) if isinstance(roles, dict) else None
     if not isinstance(peer, dict) or not isinstance(peer.get("属性"), dict):
-        return None, None
-    score = _number(peer.get("评分"))
-    if not damage_calculator:
-        return score, None
-    # Compare every panel at the enemy level used by the displayed panel.
+        return None
     peer.pop("敌人等级", None)
     if enemy_level is not None:
         peer["敌人等级"] = enemy_level
     damage = _default_damage(damage_calculator, peer)
-    return score, damage[1] if damage else None
+    return damage[1] if damage else None
 
 
-def _collect_panel_ranks(
-    directory: Path, uid: str, role_name: str, role: dict,
-    damage_calculator: DamageCalculator | None,
-) -> PanelRanks:
+def _collect_panel_ranks(directory, uid, role_name, role, damage_calculator, rows):
     own_damage = _default_damage(damage_calculator, role) if damage_calculator else None
     enemy_level = role.get("敌人等级")
     if not isinstance(enemy_level, (int, float, str)):
         enemy_level = None
     scores, damages = [], []
-    if not directory.is_dir():
-        return PanelRanks((), own_damage, ())
-    with os.scandir(directory) as entries:
-        for entry in entries:
-            peer_uid, extension = os.path.splitext(entry.name)
-            if extension != ".json":
-                continue
-            if peer_uid == uid or not peer_uid.isascii() or not peer_uid.isdecimal():
-                continue
-            try:
-                status = entry.stat()
-            except OSError:
-                continue
-            score, damage = _peer_values(
-                entry.path, (status.st_ino, status.st_size, status.st_mtime_ns, status.st_ctime_ns),
-                role_name, damage_calculator if own_damage else None, enemy_level,
-            )
-            if score is not None:
-                scores.append(score)
-            if damage is not None:
-                damages.append(damage)
-    return PanelRanks(tuple(scores), own_damage, tuple(damages))
-
-
-async def get_panel_ranks(
-    directory: str | Path, uid: int | str, role_name: str, role: dict,
-    damage_calculator: DamageCalculator | None = None,
-) -> PanelRanks | None:
-    try:
-        return await asyncio.to_thread(
-            _collect_panel_ranks, Path(directory), str(uid), role_name, role,
-            damage_calculator,
+    for score, peer_uid, _ in rows:
+        if peer_uid == uid:
+            continue
+        scores.append(score)
+        if not own_damage:
+            continue
+        path = directory / f"{peer_uid}.json"
+        try:
+            status = path.stat()
+        except OSError:
+            continue
+        damage = _peer_damage(
+            path, (status.st_ino, status.st_size, status.st_mtime_ns, status.st_ctime_ns),
+            role_name, damage_calculator, enemy_level,
         )
-    except Exception as error:
-        logging.getLogger(__name__).warning("缓存面板排名读取失败: %s", type(error).__name__)
-        return None
+        if damage is not None:
+            damages.append(damage)
+    return PanelRanks(tuple(scores), own_damage, tuple(damages))

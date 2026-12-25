@@ -13,6 +13,48 @@ from data_source.damage.rules import get_rule
 
 
 class DecemberSyncChecks(unittest.TestCase):
+    def test_danica_damage_and_guard_bonus(self):
+        for cons in range(7):
+            _, role = make_role("达妮卡", cons)
+            rows = get_role_dmg(role)
+            self.assertEqual(len(rows), 8)
+            for title, values in rows.items():
+                if title != "额外说明":
+                    self.assertGreater(float(values[0]), 0)
+            self.assertEqual(get_role_dmg(role, default_only=True), {"E护盾吸收量": rows["E护盾吸收量"]})
+            if cons <= 1:
+                bonus = "御前护卫形态攻击力提升"
+                self.assertEqual(rows[bonus], ("472" if cons else "236",))
+                role["属性"]["额外攻击"] = 5000
+                self.assertEqual(get_role_dmg(role)[bonus], ("800" if cons else "400",))
+
+    def test_weapon_element_gates(self):
+        for element in ("雷", "冰", "火"):
+            _, role = make_role("达妮卡", 0)
+            role["元素"] = element
+            for name in ("春潮", "炎烈狮牙", "秘星典谕"):
+                role["武器"]["名称"] = name
+                context = build_context(role)
+                apply_common_buffs(context)
+                attr = context.attr
+                tide = name == "春潮" and element == "雷"
+                self.assertEqual(attr.atk_pct, 20 if name == "炎烈狮牙" else 16 if tide else 0)
+                self.assertEqual(attr.reaction_bonus.get("stellarConduct", 0), 40 if tide else 0)
+                self.assertEqual(attr.mastery, 120 if name == "秘星典谕" else 0)
+                self.assertEqual(attr.talent("stellar").cdmg, 36 if name == "秘星典谕" and element in ("冰", "雷") else 0)
+
+    def test_anastasia_stellar_damage(self):
+        for cons in range(7):
+            _, role = make_role("安娜丝塔夏", cons)
+            context = build_context(role)
+            apply_common_buffs(context)
+            self.assertEqual(context.attr.talent("stellar").cdmg, 40)
+            rows = get_role_dmg(role)
+            self.assertEqual(len(rows), 6)
+            for title, values in rows.items():
+                if title != "额外说明":
+                    self.assertGreater(float(values[0]), 0)
+
     def test_default_damage_and_klee_constellation_gate(self):
         for name, title in (
             ("八重神子", "【辉映·星超导】强化落雷命中后额外星超导伤害"),
@@ -42,7 +84,7 @@ class DecemberSyncChecks(unittest.TestCase):
     def test_new_set_effects_and_recommendation_groups(self):
         self.assertIn("肇史之遗", static_two_piece_suits("百分比攻击力"))
         for suit, element, crit, skill_bonus in (
-            ("肇史之遗", "冰", 40, 0),
+            ("肇史之遗", "冰", 20, 0),
             ("肇史之遗", "雷", 0, 0),
             ("遥天奉翠华引", "冰", 0, 25),
         ):
@@ -53,6 +95,7 @@ class DecemberSyncChecks(unittest.TestCase):
                 context = build_context(data)
                 apply_common_buffs(context)
                 self.assertEqual(context.attr.cpct, 50 + (crit if count == 4 else 0))
+                self.assertEqual(context.attr.talent("stellar").cpct, crit if count == 4 and suit == "肇史之遗" else 0)
                 self.assertEqual(context.attr.talent("e").dmg, skill_bonus if count == 4 else 0)
                 self.assertEqual(context.attr.talent("q").dmg, skill_bonus if count == 4 else 0)
                 self.assertEqual(context.attr.atk_pct, 18 if suit == "肇史之遗" else 0)

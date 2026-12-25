@@ -256,6 +256,13 @@ class PlayerInfo:
             else:
                 role_info["元素"] = role_info_json[role_name]["元素"]
 
+            new_panel = role_name in ("达妮卡", "安娜丝塔夏")
+            if new_panel:
+                levels = data["skillLevelMap"]
+                order = role_info_json[role_name]["技能"]
+                if order.keys() <= levels.keys():
+                    data = {**data, "skillLevelMap": {key: levels[key] for key in order}}
+
             if "talentIdList" in data:
                 if len(data["talentIdList"]) >= 3:
                     data["skillLevelMap"][list(data["skillLevelMap"].keys())[role_info_json[role_name]["命座转换"][0]]] += 3
@@ -357,6 +364,8 @@ class PlayerInfo:
                     f"UI_Talent_U_{role_info_json[role_name]['英文名']}_02",
                     f"UI_Talent_S_{role_info_json[role_name]['英文名']}_04",
                 ]
+                if new_panel:
+                    talent = role_info_json[role_name]["命座"]
                 for i in range(len(data["talentIdList"])):
                     talent_detail = talent[i]
                     role_info["命座"].append(talent_detail)
@@ -384,7 +393,7 @@ class PlayerInfo:
             panel_weapon = panel_weapons.get(str(weapon_data.get("itemId", "")))
             weapon_info["名称"] = (
                 panel_weapon["name"] if panel_weapon else
-                weapon_loc["zh-cn"][weapon_data["flat"]["nameTextMapHash"]]
+                weapon_loc["zh-cn"][str(weapon_data["flat"]["nameTextMapHash"])]
             )
             weapon_info["图标"] = weapon_data["flat"]["icon"]
             # weapon_info["类型"] = weapon["Type"][weapon_info["名称"]]

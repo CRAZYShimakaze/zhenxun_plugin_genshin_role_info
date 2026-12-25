@@ -1,5 +1,5 @@
-from .utils.card_utils import player_info_path
-from .utils.json_utils import load_json, save_json
+from ..utils.card_utils import player_info_path
+from ..utils.json_utils import load_json, save_json
 
 
 async def get_uid(user_qq):

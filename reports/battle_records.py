@@ -21,7 +21,7 @@ TITLES = {
     "stygian": ("幽境危战", "STYGIAN ONSLAUGHT"),
 }
 CHINA_TIMEZONE = timezone(timedelta(hours=8))
-ROLE_INFO_PATH = Path(__file__).parent / "res" / "json_data" / "role_info.json"
+ROLE_INFO_PATH = Path(__file__).parents[1] / "res" / "json_data" / "role_info.json"
 ELEMENTS = {
     "pyro": "火",
     "fire": "火",

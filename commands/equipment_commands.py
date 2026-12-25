@@ -1,11 +1,10 @@
-import copy
 import re
 
-from .utils.card_utils import json_path, load_json, player_info_path
-from .utils.download_utils import DownloadError
-from .data_source.draw_role_card import MissingIconSourceError
-from .data_source.damage.recommend import DamageTargetError
-from .data_source.draw_recommend_card import (
+from ..utils.card_utils import json_path, load_json, player_info_path
+from ..utils.download_utils import DownloadError
+from ..data_source.draw_role_card import MissingIconSourceError
+from ..data_source.damage.recommend import DamageTargetError
+from ..data_source.draw_recommend_card import (
     gen_artifact_adapt,
     gen_artifact_recommend,
     gen_attribute_set_recommend,
@@ -15,12 +14,13 @@ from .data_source.draw_recommend_card import (
 
 async def send_import_instructions(import_artifact_hint):
     await import_artifact_hint.send(
+        "导入7.3新套装需使用能识别它们的扫描器，以下旧版YAS可能漏扫。\n"
         "请在PC端按以下步骤操作\n1.下载https://github.com/1803233552/yas/releases/download/v0.1.28/yas_artifact_v0.1.28.exe\n2.打开原神，切换到背包圣遗物页面，将背包拉到最上面\n3.在该目录下命令行窗口输入./yas_artifact_v0.1.28.exe -f good --min-level 20命令,开始扫描\n4.扫描完成后，添加机器人为好友，将生成的good.json文件私聊发送给机器人即可。"
     )
 
 
 async def import_equipment_file(bot, event):
-    from . import (
+    from .. import (
         artifact_info,
         client,
         get_enka_info,
@@ -79,21 +79,23 @@ async def import_equipment_file(bot, event):
         await bot.send_private_msg(user_id=event.user_id, message="检测到圣遗物缓存文件,正在导入...")
         same = 0
         diff = 0
-        player_info.data["圣遗物列表"] = [[], [], [], [], []]
+        skipped = 0
+        imported = [[], [], [], [], []]
+        icons = {value: key for key, value in icon.items()}
         conver_name = ["生之花", "死之羽", "时之沙", "空之杯", "理之冠"]
         for item in arti.get("artifacts"):
             if item.get("level", 0) == 20 and item.get("rarity", 0) == 5:
                 mainstatkey = item.get("mainStatKey", "")
                 substats = item.get("substats", [])
                 pos_id = pos.get(item.get("slotKey", ""))
+                set_name = suit.get(item.get("setKey"))
+                pieces = name.get(set_name, [])
+                if pos_id is None or pos_id >= len(pieces) or pieces[pos_id] not in icons:
+                    skipped += 1
+                    continue
                 pos_name = conver_name[pos_id]
-                arti_name = name.get(suit.get(item.get("setKey", "")))[pos_id]
-                for key, value in icon.items():
-                    if value == arti_name:
-                        icon_name = key
-                        break
-                else:
-                    print("wrong!")
+                arti_name = pieces[pos_id]
+                icon_name = icons[arti_name]
                 role_name = ""
                 for key, value in role.items():
                     print(value["英文名"], item.get("location", ""))
@@ -104,7 +106,7 @@ async def import_equipment_file(bot, event):
                     "名称": arti_name,
                     "图标": icon_name,
                     "部位": pos_name,
-                    "所属套装": suit.get(item.get("setKey", "")),
+                    "所属套装": set_name,
                     "等级": item.get("level", 0),
                     "星级": item.get("rarity", 0),
                     "角色": role_name,
@@ -131,20 +133,28 @@ async def import_equipment_file(bot, event):
                         },
                     ],
                 }
-                if artifact_single not in player_info.data["圣遗物列表"][pos_id]:
-                    player_info.data["圣遗物列表"][pos_id].append(copy.deepcopy(artifact_single))
+                if artifact_single not in imported[pos_id]:
+                    imported[pos_id].append(artifact_single)
                     diff += 1
                 else:
                     same += 1
+        notice = f"跳过未识别的圣遗物{skipped}个。" if skipped else ""
+        if not diff:
+            await bot.send_private_msg(
+                user_id=event.user_id,
+                message=f"没有可导入的五星满级圣遗物，已保留原缓存。{notice}",
+            )
+            return
+        player_info.data["圣遗物列表"] = imported
         player_info.save()
         await bot.send_private_msg(
             user_id=event.user_id,
-            message=f"UID{uid}的缓存圣遗物已导入,本次共导入{diff}个,重复圣遗物{same}个.",
+            message=f"UID{uid}的缓存圣遗物已导入,本次共导入{diff}个,重复圣遗物{same}个.{notice}",
         )
 
 
 async def show_equipment_fit(event, args, artifact_adapt):
-    from . import (
+    from .. import (
         __plugin_version__,
         check_role_avaliable,
         get_enka_info,
@@ -186,7 +196,7 @@ async def show_equipment_fit(event, args, artifact_adapt):
 
 
 async def recommend_equipment(event, args, artifact_recommend):
-    from . import (
+    from .. import (
         __plugin_version__,
         artifact_info,
         check_role_avaliable,
@@ -315,7 +325,7 @@ async def recommend_equipment(event, args, artifact_recommend):
         return await artifact_recommend.finish(str(error), at_sender=True)
     except (DownloadError, MissingIconSourceError):
         return await artifact_recommend.finish(
-            "圣遗物图标资源获取失败，请更新原神面板后重试。",
+            "圣遗物图标资源获取失败，请发送「#更新面板」后重试。",
             at_sender=True,
         )
     if not img:

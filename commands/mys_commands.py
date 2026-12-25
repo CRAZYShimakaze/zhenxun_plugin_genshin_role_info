@@ -3,9 +3,9 @@ from nonebot.adapters.onebot.v11 import Message, MessageEvent, MessageSegment
 
 from zhenxun.services.log import logger
 
-from .battle_records import BATTLE_COMMAND_PATTERN, build_battle_report, parse_battle_command
-from .data_source.draw_update_card import draw_role_pic
-from .utils.card_utils import PlayerInfo
+from ..reports.battle_records import BATTLE_COMMAND_PATTERN, build_battle_report, parse_battle_command
+from ..data_source.draw_update_card import draw_role_pic
+from ..utils.card_utils import PlayerInfo
 
 mys_update_panel = on_command("米游社更新原神面板", priority=3, block=True)
 battle_record = on_regex(BATTLE_COMMAND_PATTERN, priority=3, block=True)
@@ -30,9 +30,9 @@ def _mys_role_error(user: dict | None) -> str:
 
 async def _update_panel_from_mys(event: MessageEvent, check_artifact) -> str | Message:
     try:
-        from ..mys_sign.data_store import load_user
-        from ..mys_sign.mys_api import MysAPI
-        from .mys_sync import sync_single_genshin_uid
+        from ...mys_sign.data_store import load_user
+        from ...mys_sign.mys_api import MysAPI
+        from ..mys_sync import sync_single_genshin_uid
     except Exception as error:
         return f"加载米游社面板更新服务失败: {error}"
 
@@ -92,9 +92,9 @@ async def _query_battle_record(event: MessageEvent) -> str | MessageSegment:
     if event.user_id in _battle_record_inflight:
         return "你的战绩正在查询中，请稍候"
     try:
-        from ..mys_sign.data_store import load_user
-        from ..mys_sign.mys_api import MysAPI
-        from .mys_sync import select_genshin_role
+        from ...mys_sign.data_store import load_user
+        from ...mys_sign.mys_api import MysAPI
+        from ..mys_sync import select_genshin_role
 
         user = load_user(event.user_id)
     except Exception:
@@ -135,7 +135,7 @@ async def _query_battle_record(event: MessageEvent) -> str | MessageSegment:
             schedule_type=query.schedule_type,
         )
         try:
-            from .battle_render import render_battle_report
+            from ..reports.battle_render import render_battle_report
 
             image = await render_battle_report(report)
         except Exception as error:
@@ -163,9 +163,9 @@ async def _query_exploration(event: MessageEvent) -> str | MessageSegment:
     if event.user_id in _exploration_inflight:
         return "你的探索度正在查询中，请稍候"
     try:
-        from ..mys_sign.data_store import load_user
-        from ..mys_sign.mys_api import MysAPI
-        from .mys_sync import select_genshin_role
+        from ...mys_sign.data_store import load_user
+        from ...mys_sign.mys_api import MysAPI
+        from ..mys_sync import select_genshin_role
 
         user = load_user(event.user_id)
     except Exception:
@@ -196,8 +196,8 @@ async def _query_exploration(event: MessageEvent) -> str | MessageSegment:
             )
         finally:
             await api.close()
-        from .exploration import build_exploration_report
-        from .exploration_render import render_exploration_report
+        from ..reports.exploration import build_exploration_report
+        from ..reports.exploration_render import render_exploration_report
 
         report = build_exploration_report(
             data, uid=str(role["game_uid"]),

@@ -68,9 +68,10 @@ def verify_damage(cons, refine, mastery):
 
         reaction = index not in (3, 4)
         cdmg = 100 + (40 if cons >= 1 and index in (0, 3, 4) else 0)
+        assert active.attr.cdmg == cdmg
+        assert active.attr.talent('stellar').cdmg == weapon_cdmg
         if reaction:
             cdmg += weapon_cdmg
-        assert active.attr.cdmg == cdmg
         assert active.attr.cpct == 70
         assert isclose(active.attr.reaction_base_pct, min(expected_mastery * 0.028, 14))
         assert active.attr.multi == (15 if cons == 6 and index in (1, 2) else 0)

@@ -265,4 +265,4 @@ async def draw_role_pic(uid: str, role_dict: dict | list, player_info):
         "#7f5b39",
         get_font(25 * multiple, "hywh.ttf"),
     )
-    return image_build(img=bg, quality=100, mode="RGB")
+    return image_build(img=bg, quality=90, mode="RGB")

@@ -4300,7 +4300,7 @@
     ],
     "英文名": "Mitya",
     "id": "10000136",
-    "区域": "？？？",
+    "区域": "至冬",
     "武器": "法器",
     "属性": {
       "生命值": "12460.48",
@@ -4323,7 +4323,7 @@
     ],
     "英文名": "Valeriy",
     "id": "10000137",
-    "区域": "？？？",
+    "区域": "至冬",
     "武器": "单手剑",
     "属性": {
       "生命值": "10696.97",
@@ -4346,7 +4346,7 @@
     ],
     "英文名": "Danica",
     "id": "10000147",
-    "区域": "？？？",
+    "区域": "至冬",
     "武器": "双手剑",
     "属性": {
       "生命值": "13968.85",
@@ -4363,12 +4363,21 @@
       "11471": "Skill_A_04",
       "11472": "Skill_S_Danica_01",
       "11475": "Skill_E_Danica_01"
-    }
+    },
+    "命座": [
+      "UI_Talent_S_Danica_01",
+      "UI_Talent_S_Danica_02",
+      "UI_Talent_U_Danica_02",
+      "UI_Talent_S_Danica_03",
+      "UI_Talent_U_Danica_01",
+      "UI_Talent_S_Danica_04"
+    ]
   },
   "安娜丝塔夏": {
     "角色名": "安娜丝塔夏",
     "别名": [
       "安娜丝塔夏",
+      "安娜",
       "Anastasya",
       "女皇",
       "冰皇",
@@ -4394,6 +4403,14 @@
       "11491": "Skill_A_02",
       "11492": "Skill_S_Anastasya_01",
       "11495": "Skill_E_Anastasya_01"
-    }
+    },
+    "命座": [
+      "UI_Talent_S_Anastasya_01",
+      "UI_Talent_S_Anastasya_02",
+      "UI_Talent_U_Anastasya_01",
+      "UI_Talent_S_Anastasya_03",
+      "UI_Talent_U_Anastasya_02",
+      "UI_Talent_S_Anastasya_04"
+    ]
   }
 }

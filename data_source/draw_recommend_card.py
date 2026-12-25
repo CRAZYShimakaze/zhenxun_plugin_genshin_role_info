@@ -307,7 +307,7 @@ async def gen_attribute_set_recommend(
     img, _ = await draw_role_card(
         uid, result, player_info, plugin_version, False, title, scoring=scoring
     )
-    return image_build(img=img, quality=100, mode="RGB"), target_title
+    return image_build(img=img, quality=90, mode="RGB"), target_title
 
 
 def _score_suit_combination(data, artifact_lists, role_name, suit, occupy):
@@ -383,4 +383,4 @@ async def gen_suit_recommend(
         result = apply_artifact_combination(data, score_combination)
 
     img, _ = await draw_role_card(uid, result, player_info, plugin_version, False, title)
-    return image_build(img=img, quality=100, mode="RGB"), target_title
+    return image_build(img=img, quality=90, mode="RGB"), target_title

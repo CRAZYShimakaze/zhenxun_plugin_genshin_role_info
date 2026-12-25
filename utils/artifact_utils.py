@@ -672,6 +672,15 @@ def get_effective(data):
                     "heal": 90,
                 }
                 suffix += "满命"
+        elif role_name == "达妮卡":
+            titles = []
+            if data.get("命座"):
+                weight["recharge"] -= 50
+                titles.append("高配")
+            if crit_value >= 2.4:
+                weight.update(atk=75, cpct=100, cdmg=100, mastery=75)
+                titles.append("战斗")
+            suffix += "|".join(titles)
         elif role_name == "希诺宁":
             if data["属性"]["暴击率"] * 2 + data["属性"]["暴击伤害"] >= 2.4:
                 weight = {

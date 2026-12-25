@@ -188,12 +188,12 @@ def image_build(
     *,
     size: tuple[int, int] | float | None = None,
     crop: tuple[int, int, int, int] | None = None,
-    quality: int | None = 100,
+    quality: int | None = 90,
     mode: str | None = None,
 ) -> MessageSegment:
     """
     说明：
-        图片预处理并构造成MessageSegment
+        图片预处理并以 JPEG 构造成 MessageSegment，默认质量为 90。
         :param img: 图片Image对象或图片路径
         :param size: 预处理尺寸
         :param crop: 预处理裁剪大小
@@ -217,5 +217,7 @@ def image_build(
         if mode:
             img = img.convert(mode)
     bio = BytesIO()
-    img.save(bio, format="JPEG" if img.mode == "RGB" else "PNG", quality=quality)
+    if img.mode != "RGB":
+        img = img.convert("RGB")
+    img.save(bio, format="JPEG", quality=quality)
     return MessageSegment.image(bio)
