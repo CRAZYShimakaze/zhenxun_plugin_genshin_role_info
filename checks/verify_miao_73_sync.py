@@ -56,8 +56,20 @@ class Miao73Checks(unittest.TestCase):
                     self.assertEqual(role["武器"]["名称"], "春潮" if name == "达妮卡" else "银昼")
                     self.assertEqual(role["武器"]["图标"], "api_weapon_icon")
                     weight, _ = artifacts.get_effective(role)
-                    expected = (50 if cons else 100) if name == "达妮卡" else 45
+                    expected = (50 if cons else 100) if name == "达妮卡" else 40
                     self.assertEqual(weight["元素充能效率"], expected)
+
+    def test_anastasia_weapon_recharge_weight(self):
+        _, role = make_role("安娜丝塔夏", 0)
+        role["武器"]["名称"] = "试作金珀"
+        weight, title = artifacts.get_effective(role)
+        self.assertEqual(weight["元素充能效率"], 50)
+        self.assertNotIn("专武", title)
+
+        role["武器"]["名称"] = "银昼"
+        weight, title = artifacts.get_effective(role)
+        self.assertEqual(weight["元素充能效率"], 40)
+        self.assertIn("专武", title)
 
     def test_danica_combat_threshold(self):
         for cons in (0, 1):

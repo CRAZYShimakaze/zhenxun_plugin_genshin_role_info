@@ -341,6 +341,10 @@ def get_effective(data):
             weight["recharge"] = 40
             suffix += "高命"
 
+        if role_name == "安娜丝塔夏" and data["武器"]["名称"] == "银昼":
+            weight["recharge"] = 40
+            suffix += "专武"
+
         crit_value = (
             data["属性"]["暴击率"] * 2 + data["属性"]["暴击伤害"]
         )

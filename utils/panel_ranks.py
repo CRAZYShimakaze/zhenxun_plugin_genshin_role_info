@@ -1,8 +1,7 @@
-"""Distributions for eligible panels in the current group."""
+"""Distributions for eligible panels across all cached players."""
 
 from __future__ import annotations
 
-import json
 import logging
 import math
 from collections.abc import Callable, Mapping
@@ -13,6 +12,8 @@ from typing import ClassVar
 
 from PIL import Image, ImageDraw
 
+from .rank_utils import _read_object
+
 DamageCalculator = Callable[..., Mapping[str, tuple[str, ...]] | None]
 
 
@@ -22,14 +23,6 @@ def _number(value: object) -> float | None:
     except (TypeError, ValueError):
         return None
     return number if math.isfinite(number) and number >= 0 else None
-
-
-def _read_object(path: Path) -> dict:
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return payload if isinstance(payload, dict) else {}
 
 
 def _default_damage(calculator: DamageCalculator, role: dict) -> tuple[str, float] | None:
@@ -51,6 +44,7 @@ class PanelRanks:
     scores: tuple[float, ...]
     damage: tuple[str, float] | None = None
     damages: tuple[float, ...] = ()
+    cached_score: float | None = None
     height: ClassVar[int] = 430
 
     def render(self, score: float, score_title: str, mask_path: str | Path, get_font) -> Image.Image:
@@ -66,7 +60,7 @@ class PanelRanks:
 
         ink = Image.new("RGBA", panel.size)
         draw = ImageDraw.Draw(ink)
-        draw.text((24, 13), "本群排名", font=get_font(30), fill="#ead59f")
+        draw.text((24, 13), "全局排名", font=get_font(30), fill="#ead59f")
         line = (255, 255, 255, 75)
         for y in (60, 116, 357):
             draw.line((0, y, width, y), fill=line, width=2)
@@ -81,7 +75,8 @@ class PanelRanks:
         _draw_chart(
             panel, draw, get_font, 474 if self.damage else 0, 474 if self.damage else width,
             f"{score_title}排名", f"{score_title.removesuffix('评分')}总分",
-            round(float(score), 2), self.scores,
+            self.cached_score if self.cached_score is not None else round(float(score), 2),
+            self.scores,
         )
         return Image.alpha_composite(panel, ink)
 
@@ -187,10 +182,13 @@ def _collect_panel_ranks(directory, uid, role_name, role, damage_calculator, row
     if not isinstance(enemy_level, (int, float, str)):
         enemy_level = None
     scores, damages = [], []
-    for score, peer_uid, _ in rows:
+    cached_score = None
+    for row in rows:
+        peer_uid = row["uid"]
         if peer_uid == uid:
+            cached_score = row["value"]
             continue
-        scores.append(score)
+        scores.append(row["value"])
         if not own_damage:
             continue
         path = directory / f"{peer_uid}.json"
@@ -204,4 +202,4 @@ def _collect_panel_ranks(directory, uid, role_name, role, damage_calculator, row
         )
         if damage is not None:
             damages.append(damage)
-    return PanelRanks(tuple(scores), own_damage, tuple(damages))
+    return PanelRanks(tuple(scores), own_damage, tuple(damages), cached_score)

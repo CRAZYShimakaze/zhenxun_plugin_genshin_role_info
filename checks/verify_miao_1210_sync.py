@@ -14,6 +14,8 @@ from data_source.damage.rules import get_rule
 
 class DecemberSyncChecks(unittest.TestCase):
     def test_danica_damage_and_guard_bonus(self):
+        rule = get_rule("达妮卡")
+        self.assertEqual(rule.details[1].title, "Q后E荡除之志星超导伤害")
         for cons in range(7):
             _, role = make_role("达妮卡", cons)
             rows = get_role_dmg(role)

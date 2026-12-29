@@ -98,19 +98,6 @@ def _draw_header(
     )
 
 
-async def _load_avatar(qq: int) -> Image.Image | None:
-    try:
-        return await get_img(
-            url=f"http://q1.qlogo.cn/g?b=qq&nk={qq}&s=640",
-            save_path=_PLUGIN_DATA / "qq_logo" / str(qq),
-            size=(50, 50),
-            mode="RGBA",
-        )
-    except Exception:
-        # An unavailable QQ avatar should not prevent the board from rendering.
-        return None
-
-
 async def _load_equipment(weapon: Mapping) -> Image.Image | None:
     icon = str(weapon.get("图标") or "")
     if not icon:
@@ -150,17 +137,25 @@ def _tile_mask(radius: int) -> Image.Image:
 async def draw_role_rank_card(
     title: str,
     role_name: str,
-    group_id: int,
     entries: list[RankEntry],
-    plugin_version: str,
+    version: str,
     metric: str = "评分",
+    *,
+    own_entry: RankEntry | None = None,
 ) -> Image.Image:
     if metric not in {"评分", "伤害"}:
         raise ValueError(f"不支持的排行类型: {metric}")
-    entries = entries[:16]
+    top_entries = entries[:16]
+    displayed_entries = [*top_entries]
+    if own_entry is not None:
+        displayed_entries.append(own_entry)
     is_damage = metric == "伤害"
     damage_titles = (
-        {_line(entry["damage_title"]) for entry in entries if entry.get("damage_title")}
+        {
+            _line(entry["damage_title"])
+            for entry in displayed_entries
+            if entry.get("damage_title")
+        }
         if is_damage
         else set()
     )
@@ -173,7 +168,12 @@ async def draw_role_rank_card(
             else next(iter(damage_titles), "未知项目")
         )
 
-    height = _ROW_START + len(entries) * _ROW_STEP + 52
+    height = (
+        _ROW_START
+        + len(top_entries) * _ROW_STEP
+        + (36 + _ROW_STEP if own_entry is not None else 0)
+        + 52
+    )
     image = Image.new("RGB", (_WIDTH, height), "#0b111b")
     try:
         with Image.open(_panel_background(role_name)) as panel_background:
@@ -189,7 +189,7 @@ async def draw_role_rank_card(
     _draw_header(image, title, role_name, subtitle, len(entries))
     draw = ImageDraw.Draw(image)
     stat_labels = list(
-        dict.fromkeys(label for entry in entries for label, _ in entry["rows"])
+        dict.fromkeys(label for entry in displayed_entries for label, _ in entry["rows"])
     )
     for x, label in zip(_STAT_X, stat_labels):
         draw.text(
@@ -210,38 +210,49 @@ async def draw_role_rank_card(
         anchor="rm",
     )
 
-    avatar_mask = _tile_mask(25)
     equipment_icons = {}
-    for index, entry in enumerate(entries):
+    for index, entry in enumerate(displayed_entries):
         top = _ROW_START + index * _ROW_STEP
+        is_own = own_entry is not None and index == len(top_entries)
+        position = entry["position"]
+        if is_own:
+            draw.text(
+                (41, top + 18),
+                f"我的排名  ·  第 {position} 名",
+                font=_font(18),
+                fill=_ACCENT,
+                anchor="lm",
+            )
+            top += 36
         center = top + 34
-        rank_color = _PODIUM[index] if index < len(_PODIUM) else _MUTED
+        rank_color = _PODIUM[position - 1] if 1 <= position <= 3 else _MUTED
         draw.rounded_rectangle(
             (28, top, 1012, top + 68),
             radius=14,
-            fill="#171f2c" if index % 2 == 0 else "#131b27",
+            fill="#222c3b" if is_own else ("#171f2c" if index % 2 == 0 else "#131b27"),
+            outline=_ACCENT if is_own else None,
         )
-        if index < len(_PODIUM):
+        if 1 <= position <= 3:
             draw.rounded_rectangle(
                 (29, top + 17, 32, top + 51), radius=2, fill=rank_color
             )
+        rank_text = f"{position:02d}"
+        rank_font = _font(24, "tahomabd.ttf")
+        while rank_font.size > 1 and draw.textlength(rank_text, font=rank_font) > 50:
+            rank_font = _font(rank_font.size - 1, "tahomabd.ttf")
         draw.text(
             (62, center),
-            f"{index + 1:02d}",
-            font=_font(24, "tahomabd.ttf"),
+            rank_text,
+            font=rank_font,
             fill=rank_color,
             anchor="mm",
         )
 
-        nickname = _line(entry.get("nickname") or entry["qq"])
-        avatar = await _load_avatar(entry["qq"])
-        if avatar is not None:
-            image.paste(avatar, (95, top + 9), avatar_mask)
-        else:
-            draw.ellipse((95, top + 9, 144, top + 58), fill=_HEADER)
-            draw.text(
-                (120, center), nickname[:1], fill=_ACCENT, font=_font(22), anchor="mm"
-            )
+        nickname = _line(entry.get("nickname") or "无昵称") or "无昵称"
+        draw.ellipse((95, top + 9, 144, top + 58), fill=_HEADER)
+        draw.text(
+            (120, center), nickname[:1], fill=_ACCENT, font=_font(22), anchor="mm"
+        )
         draw.text(
             (157, center - 12),
             _fit(draw, nickname, 220, _font(24)),
@@ -249,7 +260,8 @@ async def draw_role_rank_card(
             font=_font(24),
             anchor="lm",
         )
-        detail = f"{_RANK_LABEL} {entry.get('rank', 0)}"
+        level = entry.get("rank")
+        detail = f"{_RANK_LABEL} {level if level is not None else '-'}"
         if varied_titles and entry.get("damage_title"):
             detail += f"  ·  {_line(entry['damage_title'])}"
         draw.text(
@@ -314,11 +326,15 @@ async def draw_role_rank_card(
     footer_y = height - 30
     draw.line((29, footer_y - 14, 1011, footer_y - 14), fill="#283442")
     draw.text(
-        (29, footer_y + 3), f"群 {group_id}", font=_font(15), fill=_MUTED, anchor="lm"
+        (29, footer_y + 3),
+        f"全局有效人数 {len(entries)}",
+        font=_font(15),
+        fill=_MUTED,
+        anchor="lm",
     )
     draw.text(
         (1011, footer_y + 3),
-        f"v{plugin_version}",
+        f"v{version}",
         font=_font(15),
         fill=_MUTED,
         anchor="rm",
